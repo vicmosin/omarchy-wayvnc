@@ -1,21 +1,21 @@
 # omarchy-wayvnc
 
-Remote desktop from one MacBook Pro to an [Omarchy](https://omarchy.org/) (Hyprland) machine over Tailscale.
+Private remote desktop from one MacBook Pro to an [Omarchy](https://omarchy.org/) (Hyprland) machine over Tailscale.
 
-One **virtual screen** sized for the MacBook (scale 2, sharp on Retina) is served by
-[WayVNC](https://github.com/any1/wayvnc) on the machine's Tailscale address. The real
-monitor isn't captured and can be switched off while you work remotely.
+[WayVNC](https://github.com/any1/wayvnc) listens on the machine's Tailscale address. When the
+Mac connects, a **virtual screen** sized for the MacBook (scale 2, sharp on Retina) takes over,
+and the real monitor and local keyboard/mouse are turned off, so nobody at the machine can watch
+or interfere. When the Mac disconnects, the screen locks and the monitor and input come back.
+Nothing to run by hand.
 
 Inspired by [thariman/wayvnc-omarchy](https://github.com/thariman/wayvnc-omarchy) (MIT).
-This version drops the dual-display setup for a single virtual screen and targets
-Hyprland's Lua config (Hyprland 0.57+ on current Omarchy).
 
 ## Requirements
 
 - Omarchy with Hyprland's Lua config (`~/.config/hypr/monitors.lua`)
 - Tailscale up on both machines
-- `jq` (ships with Omarchy); `wayvnc` is installed by the script
-- A VNC viewer on the Mac (TigerVNC or RealVNC Viewer recommended)
+- `jq` and `socat`; `wayvnc` is installed by the script
+- A VNC viewer on the Mac that can scale to fit (macOS Screen Sharing, RealVNC Viewer)
 
 ## Install
 
@@ -33,20 +33,29 @@ Hyprland's Lua config (Hyprland 0.57+ on current Omarchy).
 
 ## Use
 
-```bash
-vnc-remote on       # turn off the real monitor; all workspaces move to the VNC screen
-vnc-remote off      # real monitor back (reloads Hyprland config)
-vnc-remote status
-```
+On the Mac, connect to `vnc://<tailscale-ip>:5900`, make the viewer full screen and turn on
+**scale to fit**. The virtual screen has 2x Retina pixels; without scaling everything looks
+twice as big.
 
-On the Mac, connect to `vnc://<tailscale-ip>:5900` and make the viewer full screen.
+| Event | What happens on the Omarchy machine |
+|-------|-------------------------------------|
+| Mac connects | virtual screen created, VNC switches to it, real monitor and local input off |
+| Mac disconnects (last client) | screen locks, real monitor and local input back, virtual screen removed |
+| WayVNC crashes or stops | same as disconnect |
+| Hyprland config reloads while connected | monitor and input switched off again |
+
+```bash
+vnc-remote status   # state, clients, monitors
+vnc-remote off      # recovery: drop VNC clients, lock, restore monitor and input
+vnc-remote on       # remote mode by hand
+```
 
 ## What it changes
 
 - `~/.config/wayvnc/config`: bound to the Tailscale IP, port 5900, **no VNC password**
 - `~/.config/hypr/monitors.lua`: a marked block with the mode rule for `HEADLESS-*` (a backup is made first)
-- `~/.config/systemd/user/wayvnc.service` and `~/.local/bin/omarchy-wayvnc-start`
-- `~/.local/bin/vnc-remote`
+- `~/.config/systemd/user/wayvnc.service` (`~/.local/bin/omarchy-wayvnc-start`)
+- `~/.config/systemd/user/vnc-remote.service` (`~/.local/bin/vnc-remote watch`)
 - ufw rules for port 5900 (only with `--mac-ip`)
 - Removes the `wayvnc-headless` service from the original dual-display setup, if present
 
@@ -62,11 +71,13 @@ Never expose port 5900 with `tailscale funnel` or `tailscale serve`.
 
 ## Notes
 
-- Set up SSH before relying on `vnc-remote on` (`sudo tailscale set --ssh`). If VNC breaks
-  while the real monitor is off, `ssh <host> vnc-remote off` recovers.
-- Saving any Hyprland config file reloads it, which turns the real monitor back on.
-  Run `vnc-remote on` again if you need it off.
-- Screen lock and idle work normally; unlock through VNC.
+- **Local keyboard and mouse are dead while the Mac is connected.** If you're at the desk, close
+  the viewer on the Mac (quit it, not just the window) to get them back.
+- Some viewers keep the connection open after the window closes. The machine then stays in
+  remote mode until the viewer quits.
+- Set up SSH as a fallback (`sudo tailscale set --ssh`). `ssh <host> vnc-remote off` recovers
+  from anything.
+- Omarchy's lock turns the display off after locking; move the mouse to see the lock screen.
 
 ## License
 
